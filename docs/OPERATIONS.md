@@ -112,34 +112,47 @@ Use `docker logs nas-audio-finder` for startup errors. The UI shows the latest 1
 stored errors; the downloadable log retains up to 2,000 per operation. Use generic
 host paths in shared support reports, and never publish your password or appdata.
 
-## Lossless authenticity screening
+## Audio quality analysis
 
-Enable **Check lossless authenticity** in the advanced scan options. To cover a
+Enable **Analyze audio quality verdicts** in the advanced scan options. To cover a
 library, set modified days to 0, use a broad duration range, and select all desired
 formats. Analysis runs only on matching files. The option is off by default and
 is included in saved presets and scheduled scans.
 
-The Authenticity column and CSV export include the status and evidence:
+The Authenticity column and CSV export include the verdict and evidence:
 
-- `not-scanned`: the option was off, or the file could not be analyzed.
-- `lossy-codec`: a recognized lossy codec, even when the filename suggests otherwise.
-- `suspected-lossy-source`: a sharp, consistent high-frequency cutoff in at least
-  two sampled excerpts of a lossless encoding.
-- `possible-upsampling`: high sample rate audio with a consistent cutoff near
-  ordinary sample-rate bandwidth limits.
-- `inconclusive`: no consistent suspicious cutoff, insufficient material, or an
-  unsupported encoding. **This is not a certificate of a lossless source.**
+Quality verdicts (what the file genuinely is):
+
+- `true-high-resolution`: lossless at 88.2 kHz or higher, with proof that content
+  really exists above 22 kHz (hiss carrying on at its below-20 kHz level, or
+  energy louder than a 16-bit conversion could add).
+- `standard-quality`: lossless at 44.1 or 48 kHz (CD / near-CD quality). Bit-depth
+  padding is reported, e.g. "16-bit content in a 24-bit file".
+- `high-bitrate-lossy` / `medium-bitrate-lossy` / `low-bitrate-lossy` /
+  `very-low-bitrate`: lossy encodings tiered by true average bitrate at the
+  256 / 192 / 96 kbps cut-offs. VBR files are judged by their real average
+  bitrate, never the first frame.
+
+Warning verdicts (the container may promise more than the audio delivers):
+
+- `upsampled-transcoded`: a hi-res lossless file whose spectrum shows a >= 20 dB
+  cliff with near-silence above it — the pattern a lower-rate or lossy file
+  leaves when converted up.
+- `lossy-transcode`: a lossless file at 48 kHz or below whose spectrum drops
+  >= 20 dB within about 3 kHz between 11 and 19.5 kHz, the cut an MP3 or AAC
+  encoder makes.
+- `hi-res-not-confirmed`: a neutral "can't tell" verdict — no sign of
+  upsampling, but the content above 22 kHz is too faint to prove genuine hi-res.
 - `analysis-error`: a decoder or analysis error; separate from audio health.
 
-Three 4-second excerpts are taken near the beginning, middle and end. The first
-audio stream is used, with up to two channels analyzed separately. Rates above
-96 kHz are analyzed at 96 kHz; checks look for edges between 12 and 24 kHz.
-Hann-windowed 4096-sample FFTs estimate band power. The heuristic requires active,
-broadband material, a drop over 35 dB, and agreeing cutoff estimates within 750 Hz.
-Sampling can miss defects elsewhere and does not validate bit depth. Naturally
-band-limited recordings, filtering, and mastering can trigger the same pattern;
-high-quality lossy transcodes may evade detection. No accuracy percentage is claimed.
-WavPack hybrid mode and unknown codecs remain inconclusive.
+The whole file is decoded (native sample rate and channels). Hann-windowed
+4096-sample FFTs, spread across the track, estimate the spectrum; cutoff cliffs
+require a sustained >= 20 dB drop with near-silence above. Dynamic range is
+measured as crest factor (peak vs RMS: 14+ dB indicates natural dynamics),
+clipping as the percentage of samples at the ceiling, and stereo correlation of
+the first two channels. Quantisation is checked for padded bit depth. Naturally
+band-limited recordings, filtering, and mastering can trigger the same patterns;
+quiet music may evade cliff detection. No accuracy percentage is claimed.
 
 Successful results are cached with the existing file-size/modification-time
 metadata cache and an analysis version, and persist in scan history. Changing the
@@ -147,25 +160,21 @@ file invalidates the cache; analysis errors are retried. Like the metadata cache
 a replacement preserving both size and timestamp can evade invalidation. The
 scan adds CPU and disk work, supports cancellation, and never acts on files.
 
-Build the updated source with `docker build -t nas-audio-finder:2.2.0 .`.
-The published v2.0.0 image archives do not contain this feature. Download v2.2.0 for a prebuilt image; existing v2.0.0 assets remain unchanged.
-
+Build the updated source with `docker build -t nas-audio-finder:2.5.0 .`.
 
 ### Folder context (v2.2.0)
 
-After a completed, error-free authenticity scan, suspected-lossy-source and
-possible-upsampling warnings show how many other matching files directly in the
-same folder completed spectral screening without a suspicious cutoff. A peer
-must have at least two excerpts with sufficient active broadband material and
-no detected cutoff in any excerpt, and no audio-health issue. Silence, tones,
-unsupported codecs, short files, errors, and unscanned files do not count as
-reassuring evidence. These peer results remain **inconclusive**, not verified
-lossless. The underlying flagged status is never cleared or downgraded.
+After a completed, error-free analysis scan, the Upsampled/Transcoded and
+Lossy Transcode warnings show how many other matching files directly in the
+same folder completed quality screening without a suspicious cutoff (quality
+verdicts and Hi-Res Not Confirmed count as clear; no-audio and unreadable files
+do not). These peer results remain **inconclusive**, not verified lossless. The
+underlying flagged status is never cleared or downgraded.
 
 If no other matching file has an authenticity flag, the note explains that a
 false positive is more plausible, especially if the files share a source. If
-other files are flagged (including known lossy codecs), the note instead calls
-out mixed folder evidence. This is qualitative context, not an accuracy estimate.
+other files are flagged, the note instead calls out mixed folder evidence. This
+is qualitative context, not an accuracy estimate.
 
 Context compares only matching results in this scan, using the immediate folder
 rather than album tags or nested folders. Date, duration, format and metadata

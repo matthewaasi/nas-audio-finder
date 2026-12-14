@@ -41,6 +41,19 @@ adjustable readers, cancellation, sorting, pagination, CSV export, and confirmed
 permanent deletion remain available. Supported extensions: M4A, MP3, FLAC, WAV,
 AAC, OGG, Opus, AIFF/AIF, WMA, and APE. Default filter: seven days, 25–35 seconds.
 
+## v2.5.0: audio quality verdicts
+
+The optional **Analyze audio quality verdicts** scan decodes every sample of
+matching files and measures the frequency spectrum, cutoff cliffs, dynamic
+range, clipping and stereo correlation. Each file receives a quality verdict —
+True High-Resolution, Standard Quality (CD), or one of four lossy bitrate tiers
+judged by true average bitrate — or a warning verdict (Upsampled/Transcoded,
+Lossy Transcode, Hi-Res Not Confirmed) when the container may promise more than
+the audio delivers. Bit depth and clipping are verified; evidence appears in
+the web UI and CSV, with caching, presets, and scan-history support. This is
+heuristic screening and cannot prove the original source.
+See [the operations guide](docs/OPERATIONS.md#audio-quality-analysis).
+
 ## v2.2.0: folder context for authenticity warnings
 
 Flagged tracks now call out how many other matching files in the same folder
@@ -56,20 +69,20 @@ The optional **Check lossless authenticity** scan flags recognized lossy codecs,
 suspected lossy-to-lossless transcodes, and possible upsampling. Results include
 evidence in the web UI and CSV, with caching, presets, and scan-history support.
 This is heuristic screening and cannot prove the original source was lossless.
-See [the operations guide](docs/OPERATIONS.md#lossless-authenticity-screening).
-Download the v2.4.1 release assets below, or build from source. Existing v2.0.0 images do not include this feature.
+See [the operations guide](docs/OPERATIONS.md#audio-quality-analysis).
+Download the v2.5.0 release assets below, or build from source. Existing v2.0.0 images do not include this feature.
 
 ## Download and install on Unraid
 
-[Download v2.4.1](https://github.com/matthewaasi/nas-audio-finder/releases/tag/v2.4.1)
-and get **`nas-audio-finder-v2.4.1-amd64.tar`** plus **`unraid-template.xml`**.
+[Download v2.5.0](https://github.com/matthewaasi/nas-audio-finder/releases/tag/v2.5.0)
+and get **`nas-audio-finder-v2.5.0-amd64.tar`** plus **`unraid-template.xml`**.
 The prebuilt image targets Linux x86-64. No local image build is required.
 
 1. Copy both files to your Unraid appdata share.
 2. In the Unraid terminal:
 
    ```sh
-   docker load -i /mnt/user/appdata/nas-audio-finder-v2.4.1-amd64.tar
+   docker load -i /mnt/user/appdata/nas-audio-finder-v2.5.0-amd64.tar
    mkdir -p /boot/config/plugins/dockerMan/templates-user
    cp /mnt/user/appdata/unraid-template.xml /boot/config/plugins/dockerMan/templates-user/my-nas-audio-finder.xml
    ```
@@ -78,7 +91,7 @@ The prebuilt image targets Linux x86-64. No local image build is required.
 
    | Setting | Host example | Container |
    | --- | --- | --- |
-   | Repository | `matthewaasi/nas-audio-finder:2.4.1`, Registry URL `https://ghcr.io` | Pulled from GitHub Container Registry |
+   | Repository | `matthewaasi/nas-audio-finder:2.5.0`, Registry URL `https://ghcr.io` | Pulled from GitHub Container Registry |
    | Web port | `8099` | `8080/TCP` |
    | Music library | `/mnt/user/media/Music` — change to your actual local folder | `/music`, read/write for file actions |
    | Appdata | `/mnt/user/appdata/nas-audio-finder` | `/config`, read/write |

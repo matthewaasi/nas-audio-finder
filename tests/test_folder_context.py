@@ -13,47 +13,45 @@ from library import LibraryHandler
 import test_library
 
 
-def row(path, status='inconclusive', outcome='no-suspicious-cutoff', health='metadata-ok'):
-    return dict(path=path, health=health, authenticity=status,
-                authenticity_analysis=dict(screening_outcome=outcome))
+def row(path, status='standard-quality', health='metadata-ok'):
+    return dict(path=path, health=health, authenticity=status)
 
 
 class FolderContextTests(unittest.TestCase):
     def test_isolated_flag_counts_only_immediate_folder(self):
-        rows = [row('Album/1.flac','suspected-lossy-source'),row('Album/2.flac'),
+        rows = [row('Album/1.flac','lossy-transcode'),row('Album/2.flac'),
                 row('Album/3.flac'),row('Album/Disc 2/4.flac'),row('Other/5.flac')]
         result=folder_context(rows)
         self.assertIn('2 of 2 other matching',result[0]['authenticity_folder_detail'])
         self.assertIn('false positive is more plausible',result[0]['authenticity_folder_detail'])
         self.assertIn('not verified lossless',result[0]['authenticity_folder_detail'])
-        self.assertEqual(result[0]['authenticity'],'suspected-lossy-source')
+        self.assertEqual(result[0]['authenticity'],'lossy-transcode')
         self.assertNotIn('authenticity_folder_detail',rows[0])
         self.assertNotIn('authenticity_folder_detail',result[1])
 
     def test_incomplete_unsupported_and_unhealthy_peers_do_not_reassure(self):
-        rows=[row('a.flac','possible-upsampling'),row('b.flac',outcome='insufficient-or-mixed-evidence'),
-              row('c.flac',health='decode-error'),row('d.mp3','lossy-codec'),
-              row('e.flac','analysis-error'),row('f.flac','not-scanned')]
+        rows=[row('a.flac','upsampled-transcoded'),
+              row('b.flac',health='decode-error'),row('c.flac',health='unreadable'),
+              row('d.flac','not-scanned'),row('e.flac','analysis-error')]
         self.assertNotIn('authenticity_folder_detail',folder_context(rows)[0])
-        self.assertNotIn('authenticity_folder_detail',folder_context([rows[0],dict(path='old.flac',health='metadata-ok',authenticity='inconclusive')])[0])
+        self.assertNotIn('authenticity_folder_detail',folder_context([rows[0],dict(path='old.flac',health='metadata-ok',authenticity='not-scanned')])[0])
 
-    def test_mixed_flags_and_lossy_codec_are_not_downgraded(self):
-        result=folder_context([row('A/1.flac','suspected-lossy-source'),row('A/2.flac'),
-                row('A/3.mp3','lossy-codec'),row('A/4.flac','possible-upsampling')])
+    def test_mixed_flags_and_lossy_tiers_are_not_downgraded(self):
+        result=folder_context([row('A/1.flac','lossy-transcode'),row('A/2.flac'),
+                row('A/3.flac','low-bitrate-lossy'),row('A/4.flac','upsampled-transcoded')])
         self.assertIn('folder evidence is mixed',result[0]['authenticity_folder_detail'])
-        self.assertEqual(result[0]['authenticity_folder_counts']['other_flags'],2)
+        self.assertEqual(result[0]['authenticity_folder_counts']['other_flags'],1)
         self.assertNotIn('authenticity_folder_detail',result[2])
 
     def test_context_is_idempotent_and_removed_when_peers_change(self):
-        once=folder_context([row('1.flac','suspected-lossy-source'),row('2.flac')])
+        once=folder_context([row('1.flac','lossy-transcode'),row('2.flac')])
         self.assertEqual(folder_context(once),once)
         self.assertNotIn('authenticity_folder_detail',folder_context(once[:1])[0])
 
-    def test_silent_material_is_not_a_reassuring_peer(self):
+    def test_silent_material_still_gets_a_verdict(self):
         def decode(*args): return b'\0'*131072,b''
         result=analyze('silent.flac',dict(codec='flac',duration=30,sample_rate=44100,channels=1),threading.Event(),decode)
-        self.assertEqual(result['status'],'inconclusive')
-        self.assertEqual(result['screening_outcome'],'insufficient-or-mixed-evidence')
+        self.assertEqual(result['status'],'standard-quality')
 
 
 class FolderScanTests(unittest.TestCase):
@@ -69,8 +67,8 @@ class FolderScanTests(unittest.TestCase):
 
     def answers(self,path,info,cancel,command):
         if path.name.startswith('flag'):
-            return dict(version=ANALYSIS_VERSION,status='suspected-lossy-source',detail='Sharp cutoff')
-        return dict(version=ANALYSIS_VERSION,status='inconclusive',detail='No cutoff',screening_outcome='no-suspicious-cutoff')
+            return dict(version=ANALYSIS_VERSION,status='lossy-transcode',detail='Sharp cutoff')
+        return dict(version=ANALYSIS_VERSION,status='standard-quality',detail='No suspicious cutoff')
 
     def test_scan_cache_history_and_csv_context(self):
         self.file('Album/flag.flac');self.file('Album/clear.flac');self.file('Other/clear.flac')

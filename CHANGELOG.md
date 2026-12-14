@@ -1,5 +1,11 @@
-# Unreleased
+# v2.5.0
 
+- Replace excerpt-based authenticity screening with whole-file audio quality
+  analysis: spectral cutoff cliffs, crest factor, clipping percentage and
+  stereo correlation, plus bit-depth and true-average-bitrate verification.
+- Issue quality verdicts (True High-Resolution, Standard Quality, four lossy
+  bitrate tiers) and warning verdicts (Upsampled/Transcoded, Lossy Transcode,
+  Hi-Res Not Confirmed), shown with colour-coded labels in the web UI.
 - Publish the release Docker image to the GitHub Container Registry
   (ghcr.io/matthewaasi/nas-audio-finder) with version and `latest` tags.
 - Point the Unraid template at GHCR so containers pull updates directly.

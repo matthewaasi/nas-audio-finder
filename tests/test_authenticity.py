@@ -27,10 +27,11 @@ class SpectralTests(unittest.TestCase):
             pcm.byteswap()
         return pcm.tobytes()
 
-    def test_silence_tone_and_broadband_are_inconclusive(self):
+    def test_silence_tone_and_broadband_have_no_cliff(self):
         for samples in ([0.]*32768, [math.sin(i*.2)*.2 for i in range(32768)],
                         [random.Random(i).uniform(-.3,.3) for i in range(32768)]):
-            self.assertIsNone(cutoff(self.pcm(samples), 44100, 1, self.cancel))
+            edge, powers = cutoff(self.pcm(samples), 44100, 1, self.cancel)
+            self.assertIsNone(edge)
 
     def test_sharp_band_edge_and_antiphase_channels(self):
         rng = random.Random(7)
@@ -38,32 +39,52 @@ class SpectralTests(unittest.TestCase):
         phases = [rng.random()*2*math.pi for _ in frequencies]
         block = [sum(math.sin(2*math.pi*f*i/4096+p) for f,p in zip(frequencies, phases))*.002 for i in range(4096)]
         samples = block*8
-        edge = cutoff(self.pcm(samples), 44100, 1, self.cancel)
+        edge, powers = cutoff(self.pcm(samples), 44100, 1, self.cancel)
         self.assertIsNotNone(edge)
         self.assertTrue(15000 <= edge <= 16500, edge)
         stereo = [v for x in samples for v in (x, -x)]
-        self.assertEqual(cutoff(self.pcm(stereo), 44100, 2, self.cancel), edge)
+        self.assertEqual(cutoff(self.pcm(stereo), 44100, 2, self.cancel)[0], edge)
 
     def test_cancel(self):
         self.cancel.set()
         with self.assertRaises(Cancelled):
             cutoff(self.pcm([.1]*32768), 44100, 1, self.cancel)
 
-    def test_codec_classification_and_consensus(self):
+    def test_codec_classification_and_verdicts(self):
         info = dict(codec='flac', sample_rate=44100, duration=60, channels=2)
-        calls = []
         def decode(args, cancel, timeout):
-            calls.append(args)
             return b'', b''
-        self.assertEqual(analyze('x',dict(info,codec='mp3'),self.cancel,decode)['status'],'lossy-codec')
-        self.assertEqual(analyze('x',dict(info,codec='wavpack'),self.cancel,decode)['status'],'inconclusive')
-        with patch('authenticity.cutoff',side_effect=[16000,16250,None]):
-            self.assertEqual(analyze('x',info,self.cancel,decode)['status'],'suspected-lossy-source')
-        self.assertEqual(len(calls),3)
-        with patch('authenticity.cutoff',return_value=22000):
-            self.assertEqual(analyze('x',dict(info,sample_rate=96000),self.cancel,decode)['status'],'possible-upsampling')
-        with patch('authenticity.cutoff',side_effect=[16000,None,None]):
-            self.assertEqual(analyze('x',info,self.cancel,decode)['status'],'inconclusive')
+        for bitrate, tier in [(320000,'high-bitrate-lossy'),(224000,'medium-bitrate-lossy'),
+                              (128000,'low-bitrate-lossy'),(64000,'very-low-bitrate')]:
+            self.assertEqual(analyze('x',dict(info,codec='mp3',bitrate=bitrate),self.cancel,decode)['status'],tier)
+        with patch('authenticity.cutoff',return_value=(16000,[0.]*2048)):
+            self.assertEqual(analyze('x',info,self.cancel,decode)['status'],'lossy-transcode')
+        with patch('authenticity.cutoff',return_value=(None,[0.]*2048)):
+            self.assertEqual(analyze('x',dict(info,sample_rate=96000),self.cancel,decode)['status'],'hi-res-not-confirmed')
+        for edge in (22500, 16000):
+            with patch('authenticity.cutoff',return_value=(edge,[0.]*2048)):
+                self.assertEqual(analyze('x',dict(info,sample_rate=96000),self.cancel,decode)['status'],'upsampled-transcoded')
+        with patch('authenticity.cutoff',return_value=(None,[0.]*2048)):
+            self.assertEqual(analyze('x',info,self.cancel,decode)['status'],'standard-quality')
+
+    def test_short_file_and_off_zone_cliff(self):
+        info = dict(codec='flac', sample_rate=44100, duration=60, channels=2)
+        def decode(args, cancel, timeout):
+            return self.pcm([.1]*1000), b''   # shorter than one FFT frame
+        result = analyze('short.flac',info,self.cancel,decode)
+        self.assertEqual(result['status'],'standard-quality')
+        with patch('authenticity.cutoff',return_value=(30000,[0.]*2048)):
+            # 30 kHz is not a conventional SRC bandwidth limit: no warning verdict.
+            self.assertEqual(analyze('x',dict(info,sample_rate=96000),self.cancel,decode)['status'],'hi-res-not-confirmed')
+
+    def test_cancel_during_whole_sample_measurement(self):
+        info = dict(codec='flac', sample_rate=44100, duration=60, channels=2)
+        def decode(args, cancel, timeout):
+            return self.pcm([.1]*70000), b''
+        self.cancel.set()
+        with patch('authenticity.cutoff',return_value=(None,[0.]*2048)):
+            with self.assertRaises(Cancelled):
+                analyze('x',info,self.cancel,decode)
 
 
 class AuthenticityCacheTests(unittest.TestCase):
@@ -78,7 +99,7 @@ class AuthenticityCacheTests(unittest.TestCase):
     wait = test_library.LibraryTests.wait
     def test_authenticity_opt_in_cache_invalidation_and_retry(self):
         path = self.file('a.flac')
-        answer = dict(version=ANALYSIS_VERSION,status='suspected-lossy-source',detail='Test evidence')
+        answer = dict(version=ANALYSIS_VERSION,status='standard-quality',detail='Test evidence')
         with patch('library.analyze',return_value=answer) as reader:
             self.scan()
             reader.assert_not_called()
@@ -117,8 +138,10 @@ class RealAudioTests(unittest.TestCase):
             run('-i',original,'-c:a','libmp3lame','-b:a','128k',mp3)
             run('-i',mp3,transcode)
             original_result = analyze(original,metadata(original,cancel),cancel,command)
-            self.assertEqual(original_result['status'],'inconclusive')
-            self.assertEqual(original_result['screening_outcome'],'no-suspicious-cutoff')
-            self.assertEqual(analyze(mp3,metadata(mp3,cancel),cancel,command)['status'],'lossy-codec')
+            self.assertEqual(original_result['status'],'standard-quality')
+            self.assertIsNone(original_result['cutoff_hz'])
+            self.assertIn('crest_factor_db',original_result)
+            self.assertIn('clipping_percent',original_result)
+            self.assertEqual(analyze(mp3,metadata(mp3,cancel),cancel,command)['status'],'low-bitrate-lossy')
             result = analyze(transcode,metadata(transcode,cancel),cancel,command)
-            self.assertEqual(result['status'],'suspected-lossy-source',result)
+            self.assertEqual(result['status'],'lossy-transcode',result)

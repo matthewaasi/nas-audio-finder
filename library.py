@@ -19,7 +19,7 @@ from authenticity import analyze, ANALYSIS_VERSION, folder_context
 
 from app import Finder, Handler, Cancelled, signature
 
-VERSION = "2.4.1"
+VERSION = "2.5.0"
 
 
 def command(args, cancel, timeout=60):
@@ -56,7 +56,7 @@ def numeric(value):
 def metadata(path, cancel):
     output, _ = command([os.getenv("FFPROBE", "ffprobe"), "-v", "error", "-protocol_whitelist", "file,pipe",
         "-select_streams", "a", "-show_entries",
-        "stream=duration,codec_name,bit_rate,sample_rate,channels:stream_tags=artist,album,title:format=duration,bit_rate:format_tags=artist,album,title",
+        "stream=duration,codec_name,bit_rate,sample_rate,channels,bits_per_raw_sample,bits_per_coded_sample:stream_tags=artist,album,title:format=duration,bit_rate:format_tags=artist,album,title",
         "-of", "json", str(path)], cancel)
     data = json.loads(output)
     streams = data.get("streams", [])
@@ -70,6 +70,7 @@ def metadata(path, cancel):
     return {"duration": duration, "codec": stream.get("codec_name", "unknown"),
             "bitrate": int(numeric(stream.get("bit_rate")) or numeric(container.get("bit_rate"))),
             "sample_rate": int(numeric(stream.get("sample_rate"))), "channels": int(numeric(stream.get("channels"))),
+            "bit_depth": int(numeric(stream.get("bits_per_raw_sample")) or numeric(stream.get("bits_per_coded_sample"))),
             "artist": tags.get("artist", ""), "album": tags.get("album", ""), "title": tags.get("title", ""),
             "health": "zero-duration" if duration <= 0 else "metadata-ok"}
 

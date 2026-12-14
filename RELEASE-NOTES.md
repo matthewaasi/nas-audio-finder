@@ -1,21 +1,25 @@
-# Matt's Audio Scout v2.4.1
+# Matt's Audio Scout v2.5.0
 
-- The web app now displays the name Matt's Audio Scout.
-- The Unraid template includes the new icon.
+- Replace excerpt-based authenticity screening with whole-file audio quality
+  analysis: spectral cutoff cliffs, dynamic range, clipping percentage and
+  stereo correlation, plus bit-depth and true-average-bitrate verification.
+- Every analyzed file now receives a verdict — True High-Resolution, Standard
+  Quality (CD), or one of four lossy bitrate tiers — or a warning (Upsampled /
+  Transcoded, Lossy Transcode, Hi-Res Not Confirmed) when the container
+  promises more than the audio delivers. Verdicts are colour-coded in the web
+  UI and included in CSV exports.
+- Publish the release Docker image to the GitHub Container Registry with
+  version and `latest` tags; the Unraid template pulls from GHCR.
 
 ## Install or upgrade on Unraid
 
-Download `nas-audio-finder-v2.4.1-amd64.tar` and `unraid-template.xml`. Load the image with:
+Download `nas-audio-finder-v2.5.0-amd64.tar` and `unraid-template.xml`. Load the image with:
 
 ```sh
-docker load -i /mnt/user/appdata/nas-audio-finder-v2.4.1-amd64.tar
+docker load -i /mnt/user/appdata/nas-audio-finder-v2.5.0-amd64.tar
 ```
 
 For an existing installation, edit the container and set **Repository** to
-`nas-audio-finder:2.4.1`. Keep the existing music and config mappings and apply
-the changes. To add the new icon to an existing container, set **Icon URL** in
-Advanced View to:
-
-```text
-https://raw.githubusercontent.com/matthewaasi/nas-audio-finder/main/docs/assets/icon.png
-```
+`nas-audio-finder:2.5.0`. Keep the existing music and config mappings and apply
+the changes. Your audio files are never modified by scans; rescan after
+upgrading so cached analysis results are recomputed with the new verdicts.

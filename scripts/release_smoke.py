@@ -27,7 +27,7 @@ for attempt in range(60):
         time.sleep(1)
 else:
     raise RuntimeError('Container did not start')
-assert state['version'] == '2.4.1', state
+assert state['version'] == '2.5.0', state
 assert "<title>Matt's Audio Scout</title>" in request("/")
 request('/api/scan', dict(folder='', days=0, minimum=0, maximum=120,
         workers=2, formats=['flac', 'mp3'], authenticity_check=True), state['csrf'])
@@ -41,16 +41,16 @@ else:
 assert state['progress']['errors'] == 0, state
 rows = {r['name']: r for r in request('/api/results')['rows']}
 assert len(rows) == 3, rows
-assert rows['original.flac']['authenticity'] == 'inconclusive', rows
-assert rows['lossy.mp3']['authenticity'] == 'lossy-codec', rows
-assert rows['transcoded.flac']['authenticity'] == 'suspected-lossy-source', rows
+assert rows['original.flac']['authenticity'] == 'standard-quality', rows
+assert rows['lossy.mp3']['authenticity'] == 'low-bitrate-lossy', rows
+assert rows['transcoded.flac']['authenticity'] == 'lossy-transcode', rows
 export = list(csv.DictReader(io.StringIO(request('/api/export'))))
 assert len(export) == 3 and all(r['Authenticity evidence'] for r in export), export
 print('Container API, real audio authenticity scan and CSV smoke checks passed')
-# MP3 is a known lossy sibling, so this first folder has mixed evidence.
+# The MP3 earns a quality tier, so it counts as a clear peer: the warning is isolated.
 flagged = rows['transcoded.flac']
-assert flagged['authenticity_folder_counts'] == dict(no_suspicious_cutoff=1,other_matching_files=2,other_flags=1), flagged
-assert 'folder evidence is mixed' in flagged['authenticity_folder_detail'], flagged
+assert flagged['authenticity_folder_counts'] == dict(no_suspicious_cutoff=2,other_matching_files=2,other_flags=0), flagged
+assert 'false positive is more plausible' in flagged['authenticity_folder_detail'], flagged
 # Exclude the MP3 and reuse the cache: context must be recomputed for this scope.
 request('/api/scan', dict(folder='', days=0, minimum=0, maximum=120,
         workers=2, formats=['flac'], authenticity_check=True), state['csrf'])
@@ -67,7 +67,7 @@ rows = {r['name']: r for r in request('/api/results')['rows']}
 flagged = rows['transcoded.flac']
 assert flagged['authenticity_folder_counts'] == dict(no_suspicious_cutoff=1,other_matching_files=1,other_flags=0), flagged
 assert 'false positive is more plausible' in flagged['authenticity_folder_detail'], flagged
-assert flagged['authenticity'] == 'suspected-lossy-source', flagged
+assert flagged['authenticity'] == 'lossy-transcode', flagged
 export = list(csv.DictReader(io.StringIO(request('/api/export'))))
 assert any('false positive is more plausible' in r['Authenticity folder context'] for r in export), export
 print('Folder context, cached rescan scope and CSV smoke checks passed')
