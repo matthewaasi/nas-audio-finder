@@ -1,3 +1,9 @@
+# Unreleased
+
+- Publish the release Docker image to the GitHub Container Registry
+  (ghcr.io/matthewaasi/nas-audio-finder) with version and `latest` tags.
+- Point the Unraid template at GHCR so containers pull updates directly.
+
 # v2.4.1
 
 - Rename the app to Matt's Audio Scout.

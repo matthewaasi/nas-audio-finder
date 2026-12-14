@@ -1,13 +1,13 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>nas-audio-finder</Name>
-  <Repository>nas-audio-finder:2.4.1</Repository>
-  <Registry></Registry>
+  <Repository>matthewaasi/nas-audio-finder:2.4.1</Repository>
+  <Registry>https://ghcr.io</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Support></Support>
   <Project></Project>
-  <Overview>Matt's Audio Scout. Local audio metadata search with quarantine/restore, saved presets, persistent results and history, daily schedules, health checks, rich metadata filters, and exact/acoustic duplicate candidates. Includes optional lossless authenticity screening with evidence and same-folder context for isolated warnings. Load the release Docker archive before applying this template. No browser audio playback.</Overview>
+  <Overview>Matt's Audio Scout. Local audio metadata search with quarantine/restore, saved presets, persistent results and history, daily schedules, health checks, rich metadata filters, and exact/acoustic duplicate candidates. Includes optional lossless authenticity screening with evidence and same-folder context for isolated warnings. The image is pulled from the GitHub Container Registry (ghcr.io/matthewaasi/nas-audio-finder). No browser audio playback.</Overview>
   <Category>MediaApp:Music Tools:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <Icon>https://raw.githubusercontent.com/matthewaasi/nas-audio-finder/main/docs/assets/icon.png</Icon>

@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  packages: write
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -45,6 +46,14 @@ jobs:
         run: |
           docker logs release-smoke 2>/dev/null || true
           docker rm -f release-smoke 2>/dev/null || true
+      - name: Publish image to GHCR
+        run: |
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "nas-audio-finder:$VERSION" "$image:$VERSION"
+          docker tag "nas-audio-finder:$VERSION" "$image:latest"
+          docker push "$image:$VERSION"
+          docker push "$image:latest"
       - name: Package release assets
         run: |
           mkdir dist

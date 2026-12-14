@@ -78,7 +78,7 @@ The prebuilt image targets Linux x86-64. No local image build is required.
 
    | Setting | Host example | Container |
    | --- | --- | --- |
-   | Repository | `nas-audio-finder:2.4.1` | Locally loaded image |
+   | Repository | `matthewaasi/nas-audio-finder:2.4.1`, Registry URL `https://ghcr.io` | Pulled from GitHub Container Registry |
    | Web port | `8099` | `8080/TCP` |
    | Music library | `/mnt/user/media/Music` — change to your actual local folder | `/music`, read/write for file actions |
    | Appdata | `/mnt/user/appdata/nas-audio-finder` | `/config`, read/write |
@@ -86,14 +86,16 @@ The prebuilt image targets Linux x86-64. No local image build is required.
 
 4. Apply and open `http://YOUR-UNRAID-IP:8099`.
 
-Use local Unraid folders, not an SMB mount back to the NAS. The images are
-release assets, not Docker Hub/GHCR images; do not request a registry pull.
+Use local Unraid folders, not an SMB mount back to the NAS. Release images are
+published to the GitHub Container Registry at
+`ghcr.io/matthewaasi/nas-audio-finder`, so Unraid can pull them directly.
 
 ### Upgrade from earlier versions
 
-Stop the container and back up its `/config` directory. Load the new archive,
-set the existing template's Repository to `nas-audio-finder:2.4.1`, and recreate
-the container with the same music/appdata mappings. A restart alone does not
+Stop the container and back up its `/config` directory. Pull the new version
+tag from GHCR (or load the release archive), set the existing template's
+Repository to the new version tag, and recreate the container with the same
+music/appdata mappings. A restart alone does not
 replace the image. SQLite tables are added without removing the v1 duration
 cache; the first v2 scan rereads metadata to populate richer fields. Library
 files are not changed by upgrading or scanning.
