@@ -262,7 +262,7 @@ def analyze(path, info, cancel, command):
         if rate >= 88200:
             return result('hi-res-not-confirmed',
                           f'{codec} at {rate} Hz; bitrate unknown, content above 22 kHz too faint to prove genuine hi-res.', **metrics)
-        if edge and 11000 <= edge <= 19500:
+        if edge and 11000 <= edge <= 21500:
             return result('lossy-transcode',
                           f'Lossy Transcode — spectrum drops off near {edge / 1000:.1f} kHz, the cut an MP3 or AAC encoder makes, but the bitrate could not be measured.', **metrics)
         return result('standard-quality',
@@ -272,8 +272,9 @@ def analyze(path, info, cancel, command):
     if rate >= 88200:
         # The website flags cliffs at conventional sample-rate bandwidth
         # limits: around 22/24 kHz (or 44/48 kHz in a 176.4/192 kHz file),
-        # plus an MP3/AAC-style cut between 11 and 19.5 kHz.
-        zones = [(11000, 19500), (21000, 25000)]
+        # plus an MP3/AAC-style cut below the CD band — typically 11-19.5 kHz,
+        # though noisy sources can encode with a cut as high as ~20 kHz.
+        zones = [(11000, 25000)]
         if rate >= 160000:
             zones.append((43000, 49000))
         if edge is not None and any(lo <= edge <= hi for lo, hi in zones):
@@ -292,7 +293,7 @@ def analyze(path, info, cancel, command):
                           f'True High-Resolution Audio — lossless at {rate} Hz; {proof}.', **metrics)
         return result('hi-res-not-confirmed',
                       f'Hi-Res Not Confirmed — lossless at {rate} Hz with no sign of upsampling, but content above 22 kHz is too faint to prove it was recorded there. The file may be genuine hi-res; check the source if it matters.', **metrics)
-    if edge is not None and 11000 <= edge <= 19500:
+    if edge is not None and 11000 <= edge <= 21500:
         bits = f', {effective_bits}-bit content verified' if effective_bits and effective_bits != 'full' else ''
         return result('lossy-transcode',
                       f'Lossy Transcode — a lossless file at {rate} Hz whose spectrum drops >= 20 dB near {edge / 1000:.1f} kHz (the cut an MP3 or AAC encoder makes), with near-silence above: lossless storage with lossy quality{bits}.', **metrics)
