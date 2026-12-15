@@ -15,11 +15,12 @@ import threading
 import time
 
 from extraction import Extractor
-from authenticity import analyze, ANALYSIS_VERSION, folder_context
+from authenticity import (ANALYSIS_VERSION, analyze, check_audio_errors,
+                          check_decoded_duration, folder_context)
 
 from app import Finder, Handler, Cancelled, signature
 
-VERSION = "2.5.1"
+VERSION = "2.5.2"
 
 
 def command(args, cancel, timeout=60):
@@ -54,7 +55,7 @@ def numeric(value):
 
 
 def metadata(path, cancel):
-    output, _ = command([os.getenv("FFPROBE", "ffprobe"), "-v", "error", "-protocol_whitelist", "file,pipe",
+    output, diagnostics = command([os.getenv("FFPROBE", "ffprobe"), "-v", "warning", "-protocol_whitelist", "file,pipe",
         "-select_streams", "a", "-show_entries",
         "stream=duration,codec_name,bit_rate,sample_rate,channels,bits_per_raw_sample,bits_per_sample:stream_tags=artist,album,title:format=duration,bit_rate:format_tags=artist,album,title",
         "-of", "json", str(path)], cancel)
@@ -68,6 +69,7 @@ def metadata(path, cancel):
     tags = {k.lower(): str(v) for k, v in container.get("tags", {}).items()}
     tags.update({k.lower(): str(v) for k, v in stream.get("tags", {}).items()})
     return {"duration": duration, "audio_duration": numeric(stream.get("duration")),
+            "duration_estimated": b"estimating duration from bitrate" in diagnostics.lower(),
             "codec": stream.get("codec_name", "unknown"),
             "bitrate": int(numeric(stream.get("bit_rate")) or numeric(container.get("bit_rate"))),
             "sample_rate": int(numeric(stream.get("sample_rate"))), "channels": int(numeric(stream.get("channels"))),
@@ -76,11 +78,16 @@ def metadata(path, cancel):
             "health": "zero-duration" if duration <= 0 else "metadata-ok"}
 
 
-def decode_health(path, cancel):
-    _, error = command([os.getenv("FFMPEG", "ffmpeg"), "-v", "error", "-xerror", "-nostdin",
-        "-protocol_whitelist", "file,pipe", "-i", str(path), "-map", "0:a:0", "-vn", "-threads", "1", "-f", "null", "-"], cancel, 3600)
-    if error.strip():
-        raise ValueError(error.decode(errors="replace")[-1500:])
+def decode_health(path, cancel, info=None):
+    if info is None:
+        info = metadata(path, cancel)
+    # Derive output time from the decoded sample count, ignoring input timestamp gaps.
+    output, error = command([os.getenv("FFMPEG", "ffmpeg"), "-v", "error", "-xerror", "-nostdin",
+        "-protocol_whitelist", "file,pipe", "-i", str(path), "-map", "0:a:0", "-vn", "-threads", "1",
+        "-af", "asetpts=N/SR/TB", "-progress", "pipe:1", "-nostats", "-f", "null", "-"], cancel, 3600)
+    check_audio_errors(error)
+    progress = dict(line.split(b"=", 1) for line in output.splitlines() if b"=" in line)
+    check_decoded_duration(info, numeric(progress.get(b"out_time_us")) / 1_000_000)
 
 
 def file_hash(path, cancel):
@@ -152,7 +159,7 @@ def similar(left, right, threshold=.1):
 
 
 class LibraryFinder(Finder):
-    def __init__(self, media, config, metadata_reader=metadata, deep_reader=decode_health,
+    def __init__(self, media, config, metadata_reader=metadata, deep_reader=None,
                  fingerprint_reader=fingerprint, scheduler=True):
         super().__init__(media, config)
         self.metadata_reader = metadata_reader
@@ -258,7 +265,9 @@ class LibraryFinder(Finder):
             info = json.loads(saved[2]) if saved and tuple(saved[:2]) == original[:2] else None
             begin = time.monotonic()
             try:
-                if info and "bit_depth" in info and "audio_duration" in info:
+                check_duration = settings["deep_check"] or settings.get("authenticity_check")
+                if (info and "bit_depth" in info and "audio_duration" in info
+                        and (not check_duration or "duration_estimated" in info)):
                     with self.lock:
                         self.progress["cached"] += 1
                 else:
@@ -274,7 +283,10 @@ class LibraryFinder(Finder):
                     entry["health"] = "low-bitrate"
                 if settings["deep_check"]:
                     try:
-                        self.deep_reader(path, self.cancel)
+                        if self.deep_reader is None:
+                            decode_health(path, self.cancel, entry)
+                        else:
+                            self.deep_reader(path, self.cancel)
                         if entry["health"] == "metadata-ok":
                             entry["health"] = "decode-ok"
                     except Cancelled:
@@ -301,6 +313,8 @@ class LibraryFinder(Finder):
                     # Retry failures on the next scan rather than caching them.
                     if analysis["status"] != "analysis-error":
                         info["authenticity_analysis"] = analysis
+                    else:
+                        info.pop("authenticity_analysis", None)
                 if signature(path.stat()) != tuple(original):
                     raise ValueError("File changed during analysis; scan again")
                 # Health status depends on this run; only raw metadata and stable expensive results are cached.

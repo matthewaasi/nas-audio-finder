@@ -19,6 +19,12 @@ not FLAC/ALAC/APE/WavPack/PCM. Full decode is opt-in and produces `decode-ok` or
 also appear in the error log. A metadata check alone does not prove that the
 entire file decodes correctly.
 
+Full decode and quality analysis compare the decoded sample count with the
+first audio stream's duration. The check allows 100 ms for lossy encoder delay
+and padding, and 1 ms for lossless timestamp rounding. Missing durations and
+durations estimated from bitrate cannot establish whether a file ends early.
+Both checks ignore diagnostics from embedded image decoders.
+
 The default health view includes matching files plus unreadable candidates
 whose metadata cannot be trusted. These may not satisfy duration/tag filters.
 The Health issues view deliberately ignores duration bounds for problematic
@@ -131,7 +137,8 @@ Quality verdicts (what the file genuinely is):
 - `high-bitrate-lossy` / `medium-bitrate-lossy` / `low-bitrate-lossy` /
   `very-low-bitrate`: lossy encodings tiered by true average bitrate at the
   256 / 192 / 96 kbps cut-offs. The average uses the encoded packets in the
-  first audio stream and excludes cover art and tags.
+  first audio stream and excludes cover art and tags. The tier and display
+  both use the average rounded to the nearest whole kbps.
 
 Warning verdicts (the container may promise more than the audio delivers):
 
@@ -144,7 +151,8 @@ Warning verdicts (the container may promise more than the audio delivers):
 - `hi-res-not-confirmed`: a neutral "can't tell" verdict — no sign of
   upsampling, but the content above 22 kHz is too faint to prove genuine hi-res.
 - `inconclusive`: silent, quiet or narrow-band material supplies insufficient
-  evidence for a spectral verdict.
+  evidence for a spectral verdict. The UI and CSV still include available
+  measurements of bit depth, crest factor, clipping and stereo correlation.
 - `analysis-error`: a decode failed, decoded audio was incomplete, or another
   analysis error occurred. The audio health check reports its own result.
 
@@ -164,7 +172,7 @@ file invalidates the cache; analysis errors are retried. Like the metadata cache
 a replacement preserving both size and timestamp can evade invalidation. The
 scan adds CPU and disk work, supports cancellation, and never acts on files.
 
-Build the updated source with `docker build -t nas-audio-finder:2.5.1 .`.
+Build the updated source with `docker build -t nas-audio-finder:2.5.2 .`.
 
 ### Folder context (v2.2.0)
 

@@ -53,6 +53,8 @@ class FolderContextTests(unittest.TestCase):
         def decode(*args): return b'\0'*131072,b''
         result=analyze('silent.flac',dict(codec='flac',duration=30,sample_rate=44100,channels=1),threading.Event(),decode)
         self.assertEqual(result['status'],'inconclusive')
+        self.assertNotIn('effective_bit_depth', result)
+        self.assertNotIn('compressed master', result['detail'])
 
 
 class FolderScanTests(unittest.TestCase):

@@ -27,10 +27,10 @@ for attempt in range(60):
         time.sleep(1)
 else:
     raise RuntimeError('Container did not start')
-assert state['version'] == '2.5.1', state
+assert state['version'] == '2.5.2', state
 assert "<title>Matt's Audio Scout</title>" in request("/")
 request('/api/scan', dict(folder='', days=0, minimum=0, maximum=120,
-        workers=2, formats=['flac', 'mp3'], authenticity_check=True), state['csrf'])
+        workers=2, formats=['flac', 'mp3'], authenticity_check=True, deep_check=True), state['csrf'])
 for attempt in range(120):
     state = request('/api/state')
     if not state['busy']:
@@ -41,6 +41,7 @@ else:
 assert state['progress']['errors'] == 0, state
 rows = {r['name']: r for r in request('/api/results')['rows']}
 assert len(rows) == 3, rows
+assert all(row['health'] == 'decode-ok' for row in rows.values()), rows
 assert rows['original.flac']['authenticity'] == 'standard-quality', rows
 assert rows['lossy.mp3']['authenticity'] == 'low-bitrate-lossy', rows
 assert rows['transcoded.flac']['authenticity'] == 'lossy-transcode', rows

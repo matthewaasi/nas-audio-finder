@@ -13,8 +13,8 @@ import unittest
 from unittest.mock import patch
 
 from app import Cancelled
-from authenticity import analyze, cutoff, ANALYSIS_VERSION
-from library import command, metadata
+from authenticity import analyze, check_decoded_duration, cutoff, ANALYSIS_VERSION
+from library import command, decode_health, LibraryFinder, metadata
 import test_library
 
 
@@ -104,14 +104,35 @@ class SpectralTests(unittest.TestCase):
         info = dict(codec='flac', sample_rate=44100, audio_duration=1, channels=2)
         for data, error, message in [(b'', b'', 'no audio'),
                                      (b'\0' * 4, b'', 'incomplete PCM frame'),
-                                     (b'\0' * 8000, b'', 'of 1.00 seconds'),
-                                     (b'\0' * 8000, b'Decoding error', 'Decoding error')]:
+                                     (b'\0' * 8000, b'', 'of 1.000 seconds'),
+                                     (b'\0' * 8000, b'[mjpeg @ 123] Bad JPEG\n[flac @ 456] Decoding error', 'Decoding error')]:
             with self.subTest(message=message):
                 def decode(args, cancel, timeout):
                     self.assertIn('-xerror', args)
                     return data, error
                 with self.assertRaisesRegex(ValueError, message):
                     analyze('x', info, self.cancel, decode)
+
+    def test_duration_validation_respects_estimates_and_encoder_padding(self):
+        info = dict(codec='mp3', audio_duration=4)
+        check_decoded_duration(info, 3.95)
+        check_decoded_duration(dict(info, duration_estimated=True), 3)
+        with self.assertRaises(ValueError):
+            check_decoded_duration(info, 3)
+        with self.assertRaises(ValueError):
+            check_decoded_duration(dict(info, codec='flac'), 3.99)
+
+    def test_tier_matches_rounded_bitrate_at_boundaries(self):
+        info = dict(codec='mp3', sample_rate=44100, channels=1)
+        def decode(args, cancel, timeout):
+            return self.pcm([.1] * 1000), b''
+        for kbps, tier in [(96, 'low-bitrate-lossy'), (192, 'medium-bitrate-lossy'),
+                           (256, 'high-bitrate-lossy'), (191, 'low-bitrate-lossy')]:
+            with self.subTest(kbps=kbps), patch('authenticity.average_bitrate', return_value=kbps * 1000 - 1):
+                result = analyze('short.mp3', info, self.cancel, decode)
+                self.assertEqual(result['status'], tier)
+                self.assertEqual(result['average_bitrate_kbps'], kbps)
+                self.assertIn(f'~{kbps} kbps', result['detail'])
 
 
 class AuthenticityCacheTests(unittest.TestCase):
@@ -223,6 +244,56 @@ class RealAudioTests(unittest.TestCase):
         verdict = self.verdict(tone)
         self.assertEqual(verdict['status'], 'inconclusive')
         self.assertIsNone(verdict['cutoff_hz'])
+
+    def test_inconclusive_tone_retains_independent_measurements(self):
+        padded = self.root / 'padded.wav'
+        self.encode('-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
+                    '-af', 'pan=stereo|c0=c0|c1=c0', '-c:a', 'pcm_s24le', padded)
+        verdict = self.verdict(padded)
+        self.assertEqual(verdict['status'], 'inconclusive')
+        for evidence in ('16-bit content in a 24-bit file (padded)', 'Crest factor',
+                         'clipped samples', 'Stereo correlation 1.00'):
+            self.assertIn(evidence, verdict['detail'])
+
+    def test_broken_cover_does_not_fail_audio_checks(self):
+        cover = self.root / 'cover.jpg'
+        self.encode('-f', 'lavfi', '-i', 'color=c=red:s=32x32', '-frames:v', '1', cover)
+        jpeg = cover.read_bytes()
+        for ext in ('mp3', 'flac'):
+            with self.subTest(ext=ext):
+                path = self.root / f'tagged.{ext}'
+                self.encode('-f', 'lavfi', '-i', 'anoisesrc=sample_rate=44100:duration=1:seed=42',
+                            '-i', cover, '-map', '0:a:0', '-map', '1:v:0', '-c:v', 'copy',
+                            '-disposition:v', 'attached_pic', path)
+                original = self.verdict(path)
+                data = path.read_bytes()
+                self.assertIn(jpeg, data)
+                path.write_bytes(data.replace(jpeg, b'X' * len(jpeg)))
+                decode_health(path, self.cancel)
+                self.assertEqual(self.verdict(path), original)
+
+    def test_frame_truncated_mp3_fails_health_and_is_never_cached(self):
+        media = self.root / 'music'
+        media.mkdir()
+        path = media / 'half.mp3'
+        self.encode('-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
+                    '-c:a', 'libmp3lame', '-b:a', '192k', path)
+        packets = json.loads(subprocess.check_output([
+            os.getenv('FFPROBE', 'ffprobe'), '-v', 'error', '-select_streams', 'a:0',
+            '-show_entries', 'packet=pos', '-of', 'json', str(path)]))['packets']
+        path.write_bytes(path.read_bytes()[:int(packets[len(packets) // 2]['pos'])])
+        app = LibraryFinder(media, self.root / 'config', scheduler=False)
+        self.addCleanup(app.shutdown)
+        for attempt in range(2):
+            app.start(dict(folder='', days=0, minimum=0, maximum=60, workers=1,
+                           formats=['mp3'], deep_check=True, authenticity_check=True))
+            app.thread.join(30)
+            self.assertFalse(app.thread.is_alive())
+            row, = app.results.values()
+            self.assertEqual(row['health'], 'decode-error')
+            self.assertEqual(row['authenticity'], 'analysis-error')
+            cached = json.loads(app.db.execute('SELECT data FROM audio_metadata').fetchone()[0])
+            self.assertNotIn('authenticity_analysis', cached)
 
     def test_pcm_nominal_bit_depth_identifies_padding(self):
         original = self.root / 'original.wav'

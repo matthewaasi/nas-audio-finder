@@ -1,3 +1,10 @@
+# v2.5.2
+
+- Keep audio health and quality checks usable when embedded cover art is damaged.
+- Detect incomplete lossy decodes when the stream declares a reliable duration.
+- Use the same rounded bitrate for tier selection and display.
+- Keep independent measurements in the UI and CSV for inconclusive spectral results.
+
 # v2.5.1
 
 - Fix the Unraid template to pull the versioned image from GitHub Container Registry.

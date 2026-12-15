@@ -31,7 +31,7 @@ class LibraryTests(unittest.TestCase):
         if path.name.startswith("bad"):
             raise ValueError("No audio stream found")
         duration = 0 if path.name.startswith("zero") else 30
-        return dict(duration=duration, audio_duration=duration, codec="aac", bitrate=128000,
+        return dict(duration=duration, audio_duration=duration, duration_estimated=False, codec="aac", bitrate=128000,
                     sample_rate=44100, channels=2, bit_depth=0, artist="Test artist",
                     album="Test album", title="Song", health="metadata-ok")
 
@@ -286,7 +286,7 @@ class LibraryHTTPTests(unittest.TestCase):
             with urlopen(req, timeout=5) as response:
                 return json.load(response)
         try:
-            self.assertEqual(request('/api/state')['version'], '2.5.1')
+            self.assertEqual(request('/api/state')['version'], '2.5.2')
             self.assertEqual(len(request('/api/history')['history']), 1)
             request('/api/preset',dict(name='HTTP',settings=self.settings()))
             self.assertIn('HTTP',request('/api/presets')['presets'])

@@ -74,7 +74,7 @@ Download the current release assets below, or build from source.
 
 ## Download and install on Unraid
 
-[Download `unraid-template.xml`](https://github.com/matthewaasi/nas-audio-finder/releases/tag/v2.5.1).
+[Download `unraid-template.xml`](https://github.com/matthewaasi/nas-audio-finder/releases/tag/v2.5.2).
 The template pulls a prebuilt Linux x86-64 image from GitHub Container Registry.
 
 1. Copy the template to your Unraid appdata share.
@@ -89,7 +89,7 @@ The template pulls a prebuilt Linux x86-64 image from GitHub Container Registry.
 
    | Setting | Host example | Container |
    | --- | --- | --- |
-   | Repository | `ghcr.io/matthewaasi/nas-audio-finder:2.5.1` | Pulled from GitHub Container Registry |
+   | Repository | `ghcr.io/matthewaasi/nas-audio-finder:2.5.2` | Pulled from GitHub Container Registry |
    | Web port | `8099` | `8080/TCP` |
    | Music library | `/mnt/user/media/Music` — change to your actual local folder | `/music`, read/write for file actions |
    | Appdata | `/mnt/user/appdata/nas-audio-finder` | `/config`, read/write |
@@ -101,18 +101,18 @@ Use local Unraid folders for the music library and appdata.
 
 ### Install from the image archive
 
-Download `nas-audio-finder-v2.5.1-amd64.tar` from the release and copy it to your
+Download `nas-audio-finder-v2.5.2-amd64.tar` from the release and copy it to your
 Unraid appdata share. Load the archive, then set the template's **Repository** to
-the local tag `nas-audio-finder:2.5.1` before applying it.
+the local tag `nas-audio-finder:2.5.2` before applying it.
 
 ```sh
-docker load -i /mnt/user/appdata/nas-audio-finder-v2.5.1-amd64.tar
+docker load -i /mnt/user/appdata/nas-audio-finder-v2.5.2-amd64.tar
 ```
 
 ### Upgrade from earlier versions
 
 Stop the container and back up its `/config` directory. Set **Repository** to
-`ghcr.io/matthewaasi/nas-audio-finder:2.5.1`, or use `nas-audio-finder:2.5.1`
+`ghcr.io/matthewaasi/nas-audio-finder:2.5.2`, or use `nas-audio-finder:2.5.2`
 after loading the archive. Apply the change to recreate the container with the
 same music and appdata mappings. The next scan refreshes older metadata and
 recomputes outdated quality verdicts when quality analysis is enabled.

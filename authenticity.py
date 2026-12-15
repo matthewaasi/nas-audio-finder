@@ -11,9 +11,10 @@ import cmath
 import json
 import math
 import os
+import re
 import sys
 
-ANALYSIS_VERSION = 4
+ANALYSIS_VERSION = 5
 LOSSLESS = {'flac', 'alac', 'ape', 'tta', 'truehd', 'mlp', 'shorten',
             'wmalossless', 'wav', 'wavpack'}
 LOSSY = {'mp3', 'mp2', 'mp1', 'aac', 'vorbis', 'opus', 'ac3', 'eac3',
@@ -135,13 +136,38 @@ def cutoff(data, rate, channels, cancel, evidence=None):
     return (best[0] if best else None), powers
 
 
+def check_audio_errors(stderr):
+    """Image decoders can log broken cover art while probing the input."""
+    errors = []
+    for line in stderr.decode(errors='replace').splitlines():
+        if re.match(r'^\[(?:mjpeg|png|webp|bmp|gif|tiff) @ [^\]]+\]', line):
+            continue
+        if line.strip():
+            errors.append(line)
+    if errors:
+        raise ValueError('\n'.join(errors)[-1500:])
+
+
+def check_decoded_duration(info, decoded_duration):
+    """Compare decoded samples with the declared length of the selected stream."""
+    if decoded_duration <= 0:
+        raise ValueError('Decoder returned no audio')
+    expected = info.get('audio_duration', 0)
+    if not expected or info.get('duration_estimated'):
+        return
+    # Timestamp rounding for lossless files, plus encoder delay and padding for lossy audio.
+    codec = info.get('codec', '')
+    tolerance = .001 if codec in LOSSLESS or codec.startswith('pcm_') else .1
+    if decoded_duration + tolerance < expected:
+        raise ValueError(f'Decoded {decoded_duration:.3f} of {expected:.3f} seconds')
+
+
 def average_bitrate(path, decoded_duration, cancel, command, timeout):
     """Measure the first audio stream using encoded packet sizes and durations."""
     output, error = command([os.getenv('FFPROBE', 'ffprobe'), '-v', 'error',
         '-protocol_whitelist', 'file,pipe', '-select_streams', 'a:0', '-show_packets',
         '-show_entries', 'packet=size,duration_time', '-of', 'json', str(path)], cancel, timeout)
-    if error.strip():
-        raise ValueError(error.decode(errors='replace')[-1500:])
+    check_audio_errors(error)
     packets = json.loads(output).get('packets', [])
     size = sum(int(packet['size']) for packet in packets)
     duration = 0.
@@ -178,16 +204,12 @@ def analyze(path, info, cancel, command):
     data, error = command([os.getenv('FFMPEG', 'ffmpeg'), '-v', 'error', '-xerror', '-nostdin',
         '-protocol_whitelist', 'file,pipe', '-i', str(path), '-map', '0:a:0',
         '-vn', '-f', 'f32le', 'pipe:1'], cancel, timeout)
-    if error.strip():
-        raise ValueError(error.decode(errors='replace')[-1500:])
+    check_audio_errors(error)
     frame_size = 4 * channels
     if not data or len(data) % frame_size:
         raise ValueError('Decoder returned no audio or an incomplete PCM frame')
     decoded_duration = len(data) / (frame_size * rate)
-    expected_duration = info.get('audio_duration', 0)
-    # Allow for small timestamp differences when checking for a cleanly truncated lossless stream.
-    if lossless and decoded_duration + .1 < expected_duration:
-        raise ValueError(f'Decoded {decoded_duration:.2f} of {expected_duration:.2f} seconds')
+    check_decoded_duration(info, decoded_duration)
     bitrate = average_bitrate(path, decoded_duration, cancel, command, timeout) if lossy else 0
     pcm = array.array('f')
     pcm.frombytes(data[:len(data) // 4 * 4])
@@ -230,7 +252,7 @@ def analyze(path, info, cancel, command):
     # Decoded integer PCM is an exact multiple of its step, so a near-exact
     # fit identifies the grid; anything dithered or float fits no grid.
     effective_bits = None
-    if len(pcm):
+    if peak > 0:
         step = max(1, len(pcm) // 8192)
         subset = [x for x in pcm[::step][:8192] if math.isfinite(x)]
         if subset:
@@ -260,24 +282,23 @@ def analyze(path, info, cancel, command):
     dynamics = ('natural dynamics' if crest >= 14 else
                 'heavily compressed master' if crest < 8 else 'moderate dynamics')
     if lossy:
-        metrics['average_bitrate_kbps'] = round(bitrate / 1000)
-        if bitrate >= 256000:
+        kbps = round(bitrate / 1000)
+        metrics['average_bitrate_kbps'] = kbps
+        if kbps >= 256:
             tier = ('high-bitrate-lossy', 'High-Bitrate Lossy',
-                    f'{codec} at ~{bitrate // 1000} kbps true average. Most listeners cannot distinguish this from lossless.')
-        elif bitrate >= 192000:
+                    f'{codec} at ~{kbps} kbps true average. Most listeners cannot distinguish this from lossless.')
+        elif kbps >= 192:
             tier = ('medium-bitrate-lossy', 'Medium-Bitrate Lossy',
-                    f'{codec} at ~{bitrate // 1000} kbps true average. A balanced compromise, perfectly enjoyable for most listeners.')
-        elif bitrate >= 96000:
+                    f'{codec} at ~{kbps} kbps true average. A balanced compromise, perfectly enjoyable for most listeners.')
+        elif kbps >= 96:
             tier = ('low-bitrate-lossy', 'Low-Bitrate Lossy',
-                    f'{codec} at ~{bitrate // 1000} kbps true average. Comparable to FM radio; high frequencies are noticeably reduced.')
+                    f'{codec} at ~{kbps} kbps true average. Comparable to FM radio; high frequencies are noticeably reduced.')
         else:
             tier = ('very-low-bitrate', 'Very Low Bitrate',
-                    f'{codec} at ~{bitrate // 1000} kbps true average. Similar to AM radio; typically voice-only content.')
+                    f'{codec} at ~{kbps} kbps true average. Similar to AM radio; typically voice-only content.')
         return result(tier[0], f'{tier[1]} — {tier[2]} Crest factor {crest:.1f} dB ({dynamics}); '
                       f'{clipping:.1f}% clipped samples.', **metrics)
-    if not evidence['broadband_spectrum']:
-        return result('inconclusive', f'{codec} at {rate} Hz; insufficient broadband audio for a reliable spectral verdict.', **metrics)
-    if not lossless:
+    if not lossless and evidence['broadband_spectrum']:
         # Unknown codecs can only be assessed from their spectrum.
         if rate >= 88200:
             return result('hi-res-not-confirmed',
@@ -289,7 +310,7 @@ def analyze(path, info, cancel, command):
                       f'Standard Quality (CD / Near-CD) — {codec} at {rate} Hz; bitrate could not be measured.', **metrics)
 
     # Lossless verdicts.
-    if rate >= 88200:
+    if evidence['broadband_spectrum'] and rate >= 88200:
         # The website flags cliffs at conventional sample-rate bandwidth
         # limits: around 22/24 kHz (or 44/48 kHz in a 176.4/192 kHz file),
         # plus an MP3/AAC-style cut below the CD band — typically 11-19.5 kHz,
@@ -317,10 +338,15 @@ def analyze(path, info, cancel, command):
         bits = f', {effective_bits}-bit content verified' if effective_bits and effective_bits != 'full' else ''
         return result('lossy-transcode',
                       f'Lossy Transcode — a lossless file at {rate} Hz whose spectrum drops >= 20 dB near {edge / 1000:.1f} kHz (the cut an MP3 or AAC encoder makes), with near-silence above: lossless storage with lossy quality{bits}.', **metrics)
-    detail = f'Standard Quality (CD / Near-CD) — lossless at {rate} Hz'
-    if effective_bits == 'full':
+    if evidence['broadband_spectrum']:
+        status = 'standard-quality'
+        detail = f'Standard Quality (CD / Near-CD) — lossless at {rate} Hz'
+    else:
+        status = 'inconclusive'
+        detail = f'Insufficient broadband audio for a reliable spectral verdict. {codec} at {rate} Hz'
+    if lossless and effective_bits == 'full':
         detail += ', full bit depth in use (verified)'
-    elif effective_bits:
+    elif lossless and effective_bits:
         nominal = int(info.get('bit_depth') or 0)
         if nominal and effective_bits >= nominal:
             detail += f', {effective_bits}-bit depth verified'
@@ -328,8 +354,14 @@ def analyze(path, info, cancel, command):
             detail += f', {effective_bits}-bit content in a {nominal}-bit file (padded)'
         else:
             detail += f', ~{effective_bits}-bit content'
-    return result('standard-quality',
-                  f'{detail}. Crest factor {crest:.1f} dB ({dynamics}); {clipping:.1f}% clipped samples.', **metrics)
+    if peak > 0:
+        detail += f'. Crest factor {crest:.1f} dB'
+        if evidence['broadband_spectrum']:
+            detail += f' ({dynamics})'
+    detail += f'. {clipping:.1f}% clipped samples.'
+    if correlation is not None:
+        detail += f' Stereo correlation {correlation:.2f}.'
+    return result(status, detail, **metrics)
 
 
 def folder_context(rows):
