@@ -8,11 +8,12 @@ never a provenance certificate.
 """
 import array
 import cmath
+import json
 import math
 import os
 import sys
 
-ANALYSIS_VERSION = 3
+ANALYSIS_VERSION = 4
 LOSSLESS = {'flac', 'alac', 'ape', 'tta', 'truehd', 'mlp', 'shorten',
             'wmalossless', 'wav', 'wavpack'}
 LOSSY = {'mp3', 'mp2', 'mp1', 'aac', 'vorbis', 'opus', 'ac3', 'eac3',
@@ -84,7 +85,7 @@ def cutoff(data, rate, channels, cancel, evidence=None):
     powers = [0.] * (n // 2)
     frames = len(pcm) // channels
     hop = max(n, frames // MAX_SPECTRUM_FRAMES)
-    starts = list(range(0, max(1, frames - n + 1), hop))
+    starts = list(range(0, frames - n + 1, hop))
     if len(starts) > MAX_SPECTRUM_FRAMES:
         stride = len(starts) // MAX_SPECTRUM_FRAMES
         starts = starts[::stride][:MAX_SPECTRUM_FRAMES]
@@ -94,10 +95,6 @@ def cutoff(data, rate, channels, cancel, evidence=None):
             if cancel.is_set():
                 raise Cancelled()
             block = pcm[start * channels + channel:(start + n) * channels:channels]
-            if len(block) < n:
-                # Very short files: pad to a power-of-two FFT length.
-                block = array.array('f', block)
-                block.extend([0.0] * (n - len(block)))
             if any(not math.isfinite(x) for x in block):
                 continue
             if sum(x * x for x in block) / n < 1e-8:
@@ -118,6 +115,14 @@ def cutoff(data, rate, channels, cancel, evidence=None):
         values = powers[max(1, int(lo * n / rate)):min(len(powers), int(hi * n / rate))]
         return sum(values) / max(1, len(values))
 
+    baseline = band(2000, 8000)
+    broadband = baseline > SILENT_FLOOR and all(
+        band(hz, hz + 1000) >= baseline * .01 for hz in range(2000, 8000, 1000))
+    if evidence is not None:
+        evidence['broadband_spectrum'] = broadband
+    if not broadband:
+        return None, powers
+
     best = None
     for hz in range(11000, int(nyquist) - 500, 250):
         below = band(hz - 1500, hz - 500)
@@ -130,16 +135,26 @@ def cutoff(data, rate, channels, cancel, evidence=None):
     return (best[0] if best else None), powers
 
 
-def average_bitrate(path, info):
-    """True average bitrate, the equivalent of reading a VBR file's Xing/VBRI
-    header instead of trusting the first frame."""
-    try:
-        duration = float(info.get('duration') or 0)
-        if duration > 0:
-            return int(os.path.getsize(path) * 8 / duration)
-    except OSError:
-        pass
-    return int(info.get('bitrate') or 0)
+def average_bitrate(path, decoded_duration, cancel, command, timeout):
+    """Measure the first audio stream using encoded packet sizes and durations."""
+    output, error = command([os.getenv('FFPROBE', 'ffprobe'), '-v', 'error',
+        '-protocol_whitelist', 'file,pipe', '-select_streams', 'a:0', '-show_packets',
+        '-show_entries', 'packet=size,duration_time', '-of', 'json', str(path)], cancel, timeout)
+    if error.strip():
+        raise ValueError(error.decode(errors='replace')[-1500:])
+    packets = json.loads(output).get('packets', [])
+    size = sum(int(packet['size']) for packet in packets)
+    duration = 0.
+    for packet in packets:
+        value = packet.get('duration_time')
+        packet_duration = float(value) if value and value != 'N/A' else 0.
+        if not math.isfinite(packet_duration) or packet_duration <= 0:
+            duration = decoded_duration
+            break
+        duration += packet_duration
+    if size <= 0 or duration <= 0:
+        raise ValueError('Could not measure the encoded audio bitrate')
+    return round(size * 8 / duration)
 
 
 def analyze(path, info, cancel, command):
@@ -147,29 +162,33 @@ def analyze(path, info, cancel, command):
     codec = info.get('codec', '') or 'unknown'
     rate = int(info.get('sample_rate') or 0)
     duration = float(info.get('duration') or 0)
-    channels = max(1, int(info.get('channels') or 1))
+    channels = int(info.get('channels') or 0)
     lossless = codec in LOSSLESS or codec.startswith('pcm_')
     lossy = codec in LOSSY
 
     def result(status, detail, **extra):
         return dict(version=ANALYSIS_VERSION, status=status, detail=detail, **extra)
 
-    if rate <= 0:
-        # No usable sample rate: verdict from format alone.
-        if lossy:
-            bitrate = average_bitrate(path, info)
-            tier = ('high-bitrate-lossy' if bitrate >= 256000 else
-                    'medium-bitrate-lossy' if bitrate >= 192000 else
-                    'low-bitrate-lossy' if bitrate >= 96000 else 'very-low-bitrate')
-            return result(tier, f'{codec}; sample rate unknown, verdict from true average bitrate only.')
-        return result('standard-quality', f'{codec}; sample rate unknown, verdict from format only.')
+    if rate <= 0 or channels <= 0:
+        raise ValueError('Audio sample rate or channel count is unknown')
 
     # Decode the whole file (the website decodes every sample): native sample
     # rate and channels, first audio stream only.
     timeout = max(120, 300 + int(duration))
-    data, _ = command([os.getenv('FFMPEG', 'ffmpeg'), '-v', 'error', '-nostdin',
+    data, error = command([os.getenv('FFMPEG', 'ffmpeg'), '-v', 'error', '-xerror', '-nostdin',
         '-protocol_whitelist', 'file,pipe', '-i', str(path), '-map', '0:a:0',
         '-vn', '-f', 'f32le', 'pipe:1'], cancel, timeout)
+    if error.strip():
+        raise ValueError(error.decode(errors='replace')[-1500:])
+    frame_size = 4 * channels
+    if not data or len(data) % frame_size:
+        raise ValueError('Decoder returned no audio or an incomplete PCM frame')
+    decoded_duration = len(data) / (frame_size * rate)
+    expected_duration = info.get('audio_duration', 0)
+    # Allow for small timestamp differences when checking for a cleanly truncated lossless stream.
+    if lossless and decoded_duration + .1 < expected_duration:
+        raise ValueError(f'Decoded {decoded_duration:.2f} of {expected_duration:.2f} seconds')
+    bitrate = average_bitrate(path, decoded_duration, cancel, command, timeout) if lossy else 0
     pcm = array.array('f')
     pcm.frombytes(data[:len(data) // 4 * 4])
     if sys.byteorder != 'little':
@@ -240,25 +259,26 @@ def analyze(path, info, cancel, command):
 
     dynamics = ('natural dynamics' if crest >= 14 else
                 'heavily compressed master' if crest < 8 else 'moderate dynamics')
-    if lossy or not lossless:
-        bitrate = average_bitrate(path, info) if lossy else 0
-        if lossy and bitrate:
-            metrics['average_bitrate_kbps'] = round(bitrate / 1000)
-            if bitrate >= 256000:
-                tier = ('high-bitrate-lossy', 'High-Bitrate Lossy',
-                        f'{codec} at ~{bitrate // 1000} kbps true average. Most listeners cannot distinguish this from lossless.')
-            elif bitrate >= 192000:
-                tier = ('medium-bitrate-lossy', 'Medium-Bitrate Lossy',
-                        f'{codec} at ~{bitrate // 1000} kbps true average. A balanced compromise, perfectly enjoyable for most listeners.')
-            elif bitrate >= 96000:
-                tier = ('low-bitrate-lossy', 'Low-Bitrate Lossy',
-                        f'{codec} at ~{bitrate // 1000} kbps true average. Comparable to FM radio; high frequencies are noticeably reduced.')
-            else:
-                tier = ('very-low-bitrate', 'Very Low Bitrate',
-                        f'{codec} at ~{bitrate // 1000} kbps true average. Similar to AM radio; typically voice-only content.')
-            return result(tier[0], f'{tier[1]} — {tier[2]} Crest factor {crest:.1f} dB ({dynamics}); '
-                       f'{clipping:.1f}% clipped samples.', **metrics)
-        # Unknown or unmeasurable bitrate: fall back to the spectral verdicts.
+    if lossy:
+        metrics['average_bitrate_kbps'] = round(bitrate / 1000)
+        if bitrate >= 256000:
+            tier = ('high-bitrate-lossy', 'High-Bitrate Lossy',
+                    f'{codec} at ~{bitrate // 1000} kbps true average. Most listeners cannot distinguish this from lossless.')
+        elif bitrate >= 192000:
+            tier = ('medium-bitrate-lossy', 'Medium-Bitrate Lossy',
+                    f'{codec} at ~{bitrate // 1000} kbps true average. A balanced compromise, perfectly enjoyable for most listeners.')
+        elif bitrate >= 96000:
+            tier = ('low-bitrate-lossy', 'Low-Bitrate Lossy',
+                    f'{codec} at ~{bitrate // 1000} kbps true average. Comparable to FM radio; high frequencies are noticeably reduced.')
+        else:
+            tier = ('very-low-bitrate', 'Very Low Bitrate',
+                    f'{codec} at ~{bitrate // 1000} kbps true average. Similar to AM radio; typically voice-only content.')
+        return result(tier[0], f'{tier[1]} — {tier[2]} Crest factor {crest:.1f} dB ({dynamics}); '
+                      f'{clipping:.1f}% clipped samples.', **metrics)
+    if not evidence['broadband_spectrum']:
+        return result('inconclusive', f'{codec} at {rate} Hz; insufficient broadband audio for a reliable spectral verdict.', **metrics)
+    if not lossless:
+        # Unknown codecs can only be assessed from their spectrum.
         if rate >= 88200:
             return result('hi-res-not-confirmed',
                           f'{codec} at {rate} Hz; bitrate unknown, content above 22 kHz too faint to prove genuine hi-res.', **metrics)

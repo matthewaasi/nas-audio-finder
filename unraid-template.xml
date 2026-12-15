@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>nas-audio-finder</Name>
-  <Repository>matthewaasi/nas-audio-finder:2.5.0</Repository>
-  <Registry>https://ghcr.io</Registry>
+  <Repository>ghcr.io/matthewaasi/nas-audio-finder:2.5.1</Repository>
+  <Registry>https://github.com/matthewaasi/nas-audio-finder/pkgs/container/nas-audio-finder</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
   <Support></Support>

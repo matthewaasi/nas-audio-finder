@@ -130,8 +130,8 @@ Quality verdicts (what the file genuinely is):
   padding is reported, e.g. "16-bit content in a 24-bit file".
 - `high-bitrate-lossy` / `medium-bitrate-lossy` / `low-bitrate-lossy` /
   `very-low-bitrate`: lossy encodings tiered by true average bitrate at the
-  256 / 192 / 96 kbps cut-offs. VBR files are judged by their real average
-  bitrate, never the first frame.
+  256 / 192 / 96 kbps cut-offs. The average uses the encoded packets in the
+  first audio stream and excludes cover art and tags.
 
 Warning verdicts (the container may promise more than the audio delivers):
 
@@ -139,18 +139,22 @@ Warning verdicts (the container may promise more than the audio delivers):
   cliff with near-silence above it — the pattern a lower-rate or lossy file
   leaves when converted up.
 - `lossy-transcode`: a lossless file at 48 kHz or below whose spectrum drops
-  >= 20 dB within about 3 kHz between 11 and 19.5 kHz, the cut an MP3 or AAC
+  >= 20 dB within about 3 kHz between 11 and 21.5 kHz, the cut an MP3 or AAC
   encoder makes.
 - `hi-res-not-confirmed`: a neutral "can't tell" verdict — no sign of
   upsampling, but the content above 22 kHz is too faint to prove genuine hi-res.
-- `analysis-error`: a decoder or analysis error; separate from audio health.
+- `inconclusive`: silent, quiet or narrow-band material supplies insufficient
+  evidence for a spectral verdict.
+- `analysis-error`: a decode failed, decoded audio was incomplete, or another
+  analysis error occurred. The audio health check reports its own result.
 
 The whole file is decoded (native sample rate and channels). Hann-windowed
-4096-sample FFTs, spread across the track, estimate the spectrum; cutoff cliffs
-require a sustained >= 20 dB drop with near-silence above. Dynamic range is
-measured as crest factor (peak vs RMS: 14+ dB indicates natural dynamics),
-clipping as the percentage of samples at the ceiling, and stereo correlation of
-the first two channels. Quantisation is checked for padded bit depth. Naturally
+4096-sample FFTs, spread across the track, estimate the spectrum. Cutoff cliffs
+require broadband material and a sustained >= 20 dB drop with near-silence
+above. Dynamic range is measured as crest factor (peak vs RMS, with 14 dB or
+more indicating natural dynamics). Clipping is measured as the percentage of
+samples at the ceiling. Stereo correlation uses the first two channels.
+Quantisation is checked for padded bit depth. Naturally
 band-limited recordings, filtering, and mastering can trigger the same patterns;
 quiet music may evade cliff detection. No accuracy percentage is claimed.
 
@@ -160,7 +164,7 @@ file invalidates the cache; analysis errors are retried. Like the metadata cache
 a replacement preserving both size and timestamp can evade invalidation. The
 scan adds CPU and disk work, supports cancellation, and never acts on files.
 
-Build the updated source with `docker build -t nas-audio-finder:2.5.0 .`.
+Build the updated source with `docker build -t nas-audio-finder:2.5.1 .`.
 
 ### Folder context (v2.2.0)
 

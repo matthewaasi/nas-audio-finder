@@ -70,19 +70,17 @@ suspected lossy-to-lossless transcodes, and possible upsampling. Results include
 evidence in the web UI and CSV, with caching, presets, and scan-history support.
 This is heuristic screening and cannot prove the original source was lossless.
 See [the operations guide](docs/OPERATIONS.md#audio-quality-analysis).
-Download the v2.5.0 release assets below, or build from source. Existing v2.0.0 images do not include this feature.
+Download the current release assets below, or build from source.
 
 ## Download and install on Unraid
 
-[Download v2.5.0](https://github.com/matthewaasi/nas-audio-finder/releases/tag/v2.5.0)
-and get **`nas-audio-finder-v2.5.0-amd64.tar`** plus **`unraid-template.xml`**.
-The prebuilt image targets Linux x86-64. No local image build is required.
+[Download `unraid-template.xml`](https://github.com/matthewaasi/nas-audio-finder/releases/tag/v2.5.1).
+The template pulls a prebuilt Linux x86-64 image from GitHub Container Registry.
 
-1. Copy both files to your Unraid appdata share.
+1. Copy the template to your Unraid appdata share.
 2. In the Unraid terminal:
 
    ```sh
-   docker load -i /mnt/user/appdata/nas-audio-finder-v2.5.0-amd64.tar
    mkdir -p /boot/config/plugins/dockerMan/templates-user
    cp /mnt/user/appdata/unraid-template.xml /boot/config/plugins/dockerMan/templates-user/my-nas-audio-finder.xml
    ```
@@ -91,7 +89,7 @@ The prebuilt image targets Linux x86-64. No local image build is required.
 
    | Setting | Host example | Container |
    | --- | --- | --- |
-   | Repository | `matthewaasi/nas-audio-finder:2.5.0`, Registry URL `https://ghcr.io` | Pulled from GitHub Container Registry |
+   | Repository | `ghcr.io/matthewaasi/nas-audio-finder:2.5.1` | Pulled from GitHub Container Registry |
    | Web port | `8099` | `8080/TCP` |
    | Music library | `/mnt/user/media/Music` — change to your actual local folder | `/music`, read/write for file actions |
    | Appdata | `/mnt/user/appdata/nas-audio-finder` | `/config`, read/write |
@@ -99,19 +97,25 @@ The prebuilt image targets Linux x86-64. No local image build is required.
 
 4. Apply and open `http://YOUR-UNRAID-IP:8099`.
 
-Use local Unraid folders, not an SMB mount back to the NAS. Release images are
-published to the GitHub Container Registry at
-`ghcr.io/matthewaasi/nas-audio-finder`, so Unraid can pull them directly.
+Use local Unraid folders for the music library and appdata.
+
+### Install from the image archive
+
+Download `nas-audio-finder-v2.5.1-amd64.tar` from the release and copy it to your
+Unraid appdata share. Load the archive, then set the template's **Repository** to
+the local tag `nas-audio-finder:2.5.1` before applying it.
+
+```sh
+docker load -i /mnt/user/appdata/nas-audio-finder-v2.5.1-amd64.tar
+```
 
 ### Upgrade from earlier versions
 
-Stop the container and back up its `/config` directory. Pull the new version
-tag from GHCR (or load the release archive), set the existing template's
-Repository to the new version tag, and recreate the container with the same
-music/appdata mappings. A restart alone does not
-replace the image. SQLite tables are added without removing the v1 duration
-cache; the first v2 scan rereads metadata to populate richer fields. Library
-files are not changed by upgrading or scanning.
+Stop the container and back up its `/config` directory. Set **Repository** to
+`ghcr.io/matthewaasi/nas-audio-finder:2.5.1`, or use `nas-audio-finder:2.5.1`
+after loading the archive. Apply the change to recreate the container with the
+same music and appdata mappings. The next scan refreshes older metadata and
+recomputes outdated quality verdicts when quality analysis is enabled.
 
 Quarantine defaults to `/music/.nas-audio-finder-quarantine` and is excluded
 from scanning. No new volume mapping is necessary. Keep both `/config` and the

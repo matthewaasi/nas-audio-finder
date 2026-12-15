@@ -3,8 +3,23 @@ const $ = id => document.getElementById(id);
 const fields = ['folder','days','minimum','maximum','workers','artist','album','codec','bitrate_min','bitrate_max','sample_min','sample_max','size_min','size_max','low_bitrate','health_filter','duplicates'];
 let state, csrf='', rows=[], total=0, offset=0, sort='path', reverse=false, selected=new Set(), quarantineSelected=new Set(), quarantineRows=[], presets={}, confirmation='', action='', polling=false, first=true, scanId=null, lastPhase='', requestNumber=0, refreshNumber=0;
 const limit=100, number=n=>Number(n).toLocaleString();
-const verdictLabels={'not-scanned':'Not scanned','analysis-error':'Analysis error','true-high-resolution':'True High-Resolution','standard-quality':'Standard Quality (CD)','high-bitrate-lossy':'High-Bitrate Lossy','medium-bitrate-lossy':'Medium-Bitrate Lossy','low-bitrate-lossy':'Low-Bitrate Lossy','very-low-bitrate':'Very Low Bitrate','upsampled-transcoded':'Upsampled / Transcoded','lossy-transcode':'Lossy Transcode','hi-res-not-confirmed':'Hi-Res Not Confirmed'};
-const verdictTone=s=>s==='upsampled-transcoded'||s==='lossy-transcode'?'verdict-warn':s==='hi-res-not-confirmed'?'verdict-caution':s==='not-scanned'||s==='analysis-error'?'verdict-muted':'verdict-good';
+const verdicts = new Map([
+  ['not-scanned', ['Not scanned', 'verdict-muted']],
+  ['analysis-error', ['Analysis error', 'verdict-muted']],
+  ['true-high-resolution', ['True High-Resolution', 'verdict-good']],
+  ['standard-quality', ['Standard Quality (CD)', 'verdict-good']],
+  ['high-bitrate-lossy', ['High-Bitrate Lossy', 'verdict-good']],
+  ['medium-bitrate-lossy', ['Medium-Bitrate Lossy', 'verdict-good']],
+  ['low-bitrate-lossy', ['Low-Bitrate Lossy', 'verdict-good']],
+  ['very-low-bitrate', ['Very Low Bitrate', 'verdict-good']],
+  ['upsampled-transcoded', ['Upsampled / Transcoded', 'verdict-warn']],
+  ['lossy-transcode', ['Lossy Transcode', 'verdict-warn']],
+  ['hi-res-not-confirmed', ['Hi-Res Not Confirmed', 'verdict-caution']],
+  ['inconclusive', ['Inconclusive', 'verdict-caution']],
+  ['suspected-lossy-source', ['Suspected Lossy Source', 'verdict-warn']],
+  ['possible-upsampling', ['Possible Upsampling', 'verdict-warn']],
+  ['lossy-codec', ['Lossy Codec', 'verdict-muted']],
+]);
 function toast(message) { $('toast').textContent=message; $('toast').hidden=false; clearTimeout(toast.timer); toast.timer=setTimeout(()=>$('toast').hidden=true,10000); }
 async function api(path,data) {
   const response=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(data)});
@@ -32,14 +47,18 @@ function renderRows() {
     const pathCell=document.createElement('td');
     for(const [text,cls] of [[row.name,'name'],[row.path,'path'],[`${row.artist||'No artist'} · ${row.album||'No album'} · ${row.codec||'?'} · ${Math.round((row.bitrate||0)/1000)} kbps · ${number(row.sample_rate||0)} Hz · ${(row.size/1048576).toFixed(2)} MiB`,'path']]) { const div=document.createElement('div'); div.className=cls; div.textContent=text; pathCell.append(div); }
     tr.append(pathCell,td(row.format,'type-cell'),td(row.duration==null?'Unknown':`${row.duration.toFixed(3)} s`,'duration'),td(new Date(row.modified*1000).toLocaleString(),'modified'));
-    const health=td(row.health||'metadata-ok','health'); health.title=row.health_detail||''; const status=row.authenticity||'not-scanned'; const authenticity=td(verdictLabels[status]||status,verdictTone(status)); const evidence=document.createElement('div'); evidence.className='path'; evidence.textContent=row.authenticity_detail||''; authenticity.append(evidence); if(row.authenticity_folder_detail){const context=document.createElement('div'); context.className='folder-context'; context.textContent=row.authenticity_folder_detail; authenticity.append(context);} tr.append(health,authenticity,td(row.duplicate||'—','duplicate-cell')); body.append(tr);
+    const health=td(row.health||'metadata-ok','health'); health.title=row.health_detail||'';
+    const status = row.authenticity || 'not-scanned';
+    const [label, tone] = verdicts.get(status) || [status, 'verdict-muted'];
+    const authenticity = td(label, tone);
+    const evidence=document.createElement('div'); evidence.className='path'; evidence.textContent=row.authenticity_detail||''; authenticity.append(evidence); if(row.authenticity_folder_detail){const context=document.createElement('div'); context.className='folder-context'; context.textContent=row.authenticity_folder_detail; authenticity.append(context);} tr.append(health,authenticity,td(row.duplicate||'—','duplicate-cell')); body.append(tr);
   }
   $('empty').hidden=rows.length>0; $('empty').textContent=state?.progress.phase==='idle'?'Start a scan or load scan history.':'No matches. Check filters, selected formats, and the error log.';
   $('total').textContent=`(${number(total)})`; $('pageInfo').textContent=total?`${number(offset+1)}–${number(Math.min(offset+limit,total))} of ${number(total)}`:'0 results'; $('prevPage').disabled=offset===0; $('nextPage').disabled=offset+limit>=total; updateSelection();
 }
 async function loadRows() { const request=++requestNumber, params=query();params.set('offset',offset);params.set('limit',limit);const value=await api(`/api/results?${params}`);if(request!==requestNumber)return;rows=value.rows;total=value.total;if(offset>=total&&offset>0){offset=Math.max(0,Math.floor((total-1)/limit)*limit);return loadRows();}renderRows(); }
 function showState() {
-  const p=state.progress; $('phase').textContent=`v${state.version||'2.5.0'} · ${p.phase}`; for(const key of ['files','recent','read','cached','matches']) $(key).textContent=number(p[key]); $('root').textContent=state.root; $('message').textContent=p.message;
+  const p=state.progress; $('phase').textContent=`v${state.version||'2.5.1'} · ${p.phase}`; for(const key of ['files','recent','read','cached','matches']) $(key).textContent=number(p[key]); $('root').textContent=state.root; $('message').textContent=p.message;
   $('timing').textContent=`${p.elapsed.toFixed(1)}s elapsed · ${number(p.folders)} folders · Listing ${p.listing_seconds.toFixed(1)}s · Analysis ${p.duration_seconds.toFixed(1)} worker-s`;
   $('scan').disabled=!!state.busy; $('cancel').disabled=!['scanning','duplicates'].includes(p.phase); for(const id of [...fields,'deep_check','authenticity_check','loadPreset']) $(id).disabled=!!state.busy;
   document.querySelectorAll('#formatOptions input, #allFormats, #noFormats').forEach(e=>e.disabled=!!state.busy);

@@ -19,7 +19,7 @@ jobs:
       - name: Determine release version
         run: |
           version=$(python3 -c 'from library import VERSION; print(VERSION)')
-          test "$version" = '2.5.0'
+          test "$version" = '2.5.1'
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "TAG=v$version" >> "$GITHUB_ENV"
       - name: Install audio test tools

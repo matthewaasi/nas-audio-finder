@@ -30,8 +30,10 @@ class LibraryTests(unittest.TestCase):
         self.calls += 1
         if path.name.startswith("bad"):
             raise ValueError("No audio stream found")
-        return dict(duration=0 if path.name.startswith("zero") else 30, codec="aac", bitrate=128000,
-                    sample_rate=44100, channels=2, artist="Test artist", album="Test album", title="Song", health="metadata-ok")
+        duration = 0 if path.name.startswith("zero") else 30
+        return dict(duration=duration, audio_duration=duration, codec="aac", bitrate=128000,
+                    sample_rate=44100, channels=2, bit_depth=0, artist="Test artist",
+                    album="Test album", title="Song", health="metadata-ok")
 
     def deep(self, path, cancel):
         self.deep_calls += 1
@@ -284,7 +286,7 @@ class LibraryHTTPTests(unittest.TestCase):
             with urlopen(req, timeout=5) as response:
                 return json.load(response)
         try:
-            self.assertEqual(request('/api/state')['version'], '2.5.0')
+            self.assertEqual(request('/api/state')['version'], '2.5.1')
             self.assertEqual(len(request('/api/history')['history']), 1)
             request('/api/preset',dict(name='HTTP',settings=self.settings()))
             self.assertIn('HTTP',request('/api/presets')['presets'])

@@ -1,3 +1,11 @@
+# v2.5.1
+
+- Fix the Unraid template to pull the versioned image from GitHub Container Registry.
+- Reject failed and incomplete audio decodes before caching a quality verdict.
+- Measure lossy bitrate from audio packets, excluding cover art and tags.
+- Report inconclusive spectral verdicts for material with insufficient broadband audio.
+- Refresh older bit-depth metadata and preserve the warning colors of saved scan results.
+
 # v2.5.0
 
 - Replace excerpt-based authenticity screening with whole-file audio quality

@@ -32,7 +32,8 @@ class FolderContextTests(unittest.TestCase):
     def test_incomplete_unsupported_and_unhealthy_peers_do_not_reassure(self):
         rows=[row('a.flac','upsampled-transcoded'),
               row('b.flac',health='decode-error'),row('c.flac',health='unreadable'),
-              row('d.flac','not-scanned'),row('e.flac','analysis-error')]
+              row('d.flac','not-scanned'),row('e.flac','analysis-error'),
+              row('f.flac','inconclusive')]
         self.assertNotIn('authenticity_folder_detail',folder_context(rows)[0])
         self.assertNotIn('authenticity_folder_detail',folder_context([rows[0],dict(path='old.flac',health='metadata-ok',authenticity='not-scanned')])[0])
 
@@ -51,7 +52,7 @@ class FolderContextTests(unittest.TestCase):
     def test_silent_material_still_gets_a_verdict(self):
         def decode(*args): return b'\0'*131072,b''
         result=analyze('silent.flac',dict(codec='flac',duration=30,sample_rate=44100,channels=1),threading.Event(),decode)
-        self.assertEqual(result['status'],'standard-quality')
+        self.assertEqual(result['status'],'inconclusive')
 
 
 class FolderScanTests(unittest.TestCase):
